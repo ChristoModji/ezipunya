@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Klasifikasi Jeruk Nipis - GrabCut + PCA + KNN</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="header-content">
+            <div class="header-left">
+                <!-- Lime Icon -->
+                <div class="lime-icon">
+                    <svg width="50" height="50" viewBox="0 0 50 50">
+                        <ellipse cx="25" cy="20" rx="17" ry="15" fill="#4CAF50" stroke="#2E7D32" stroke-width="2"/>
+                        <ellipse cx="18" cy="14" rx="6" ry="6" fill="#66BB6A"/>
+                        <circle cx="25" cy="5" r="3" fill="#2E7D32"/>
+                        <path d="M 25 5 L 30 8 L 28 11 L 25 9 Z" fill="#4CAF50"/>
+                    </svg>
+                </div>
+                <h1 class="title">KLASIFIKASI JERUK NIPIS - GRABCUT + PCA + KNN</h1>
+            </div>
+            <div class="header-right">
+                <div id="modelStatus" class="status-badge">
+                    {% if model_loaded %}
+                    <span class="status-dot success"></span> Model: Loaded
+                    {% else %}
+                    <span class="status-dot error"></span> Model: Not Loaded
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container">
+        <div class="content-wrapper">
+            <!-- Left Panel - Upload & Results -->
+            <div class="left-panel">
+                <!-- Upload Section -->
+                <div class="card">
+                    <h2 class="card-title">Upload Gambar Jeruk Nipis</h2>
+                    <div class="upload-area" id="uploadArea">
+                        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/jpg" style="display: none;">
+                        <div class="upload-prompt">
+                            <svg class="upload-icon" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                            <p class="upload-text">Klik untuk upload atau drag & drop</p>
+                            <p class="upload-subtext">PNG, JPG, JPEG (Max 16MB)</p>
+                        </div>
+                        <div class="preview-container" id="previewContainer" style="display: none;">
+                            <img id="imagePreview" alt="Preview">
+                            <button class="btn-remove" id="btnRemove">✕</button>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary" id="btnClassify" disabled>
+                        <span id="btnText">Klasifikasi Gambar</span>
+                        <span class="spinner" id="spinner" style="display: none;"></span>
+                    </button>
+                </div>
+
+                <!-- Result Section -->
+                <div class="card" id="resultCard" style="display: none;">
+                    <h2 class="card-title">Hasil Klasifikasi</h2>
+                    <div class="result-main">
+                        <div class="result-class" id="resultClass">-</div>
+                        <div class="result-confidence" id="resultConfidence">-</div>
+                    </div>
+                    <div class="result-time" id="resultTime">Processing Time: -</div>
+                    
+                    <!-- Probabilities -->
+                    <div class="probabilities" id="probabilities" style="display: none;">
+                        <h3 class="section-title">Probabilitas Kelas</h3>
+                        <div id="probabilitiesContent"></div>
+                    </div>
+
+                    <!-- Images Comparison -->
+                    <div class="images-comparison">
+                        <div class="comparison-item">
+                            <h3 class="section-title">Gambar Original</h3>
+                            <img id="originalImage" alt="Original">
+                        </div>
+                        <div class="comparison-item">
+                            <h3 class="section-title">Hasil Segmentasi</h3>
+                            <img id="segmentedImage" alt="Segmented">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel - Features -->
+            <div class="right-panel">
+                <div class="card features-card">
+                    <h2 class="card-title">Fitur yang Diekstraksi</h2>
+                    <div class="features-content" id="featuresContent">
+                        <div class="features-placeholder">
+                            <p>Fitur akan ditampilkan setelah klasifikasi</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Info Panel -->
+                <div class="card info-card">
+                    <h2 class="card-title">Informasi Kelas</h2>
+                    <div class="class-info">
+                        <div class="class-item segar">
+                            <span class="class-dot"></span>
+                            <span class="class-name">Segar</span>
+                        </div>
+                        <div class="class-item busuk">
+                            <span class="class-dot"></span>
+                            <span class="class-name">Busuk</span>
+                        </div>
+                        <div class="class-item terinfeksi">
+                            <span class="class-dot"></span>
+                            <span class="class-name">Terinfeksi</span>
+                        </div>
+                        <div class="class-item busuk-terinfeksi">
+                            <span class="class-dot"></span>
+                            <span class="class-name">Busuk Terinfeksi</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <p>Multi-Feature Extraction (131 Features) + PCA + KNN Classifier</p>
+    </footer>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const uploadArea = document.getElementById('uploadArea');
+        const previewContainer = document.getElementById('previewContainer');
+        const imagePreview = document.getElementById('imagePreview');
+        const btnClassify = document.getElementById('btnClassify');
+        const btnRemove = document.getElementById('btnRemove');
+        const resultCard = document.getElementById('resultCard');
+        const spinner = document.getElementById('spinner');
+        const btnText = document.getElementById('btnText');
+
+        let selectedFile = null;
+
+        // Upload area click
+        uploadArea.addEventListener('click', (e) => {
+            if (e.target !== btnRemove && !e.target.closest('.btn-remove')) {
+                fileInput.click();
+            }
+        });
+
+        // Drag and drop
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('drag-over');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('drag-over');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        // File selection
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // Handle file
+        function handleFile(file) {
+            if (!file.type.match('image/(png|jpeg|jpg)')) {
+                alert('Format file tidak didukung. Gunakan PNG, JPG, atau JPEG.');
+                return;
+            }
+
+            if (file.size > 16 * 1024 * 1024) {
+                alert('Ukuran file terlalu besar. Maksimal 16MB.');
+                return;
+            }
+
+            selectedFile = file;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                imagePreview.src = e.target.result;
+                previewContainer.style.display = 'block';
+                uploadArea.querySelector('.upload-prompt').style.display = 'none';
+                btnClassify.disabled = false;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Remove image
+        btnRemove.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectedFile = null;
+            imagePreview.src = '';
+            previewContainer.style.display = 'none';
+            uploadArea.querySelector('.upload-prompt').style.display = 'flex';
+            btnClassify.disabled = true;
+            resultCard.style.display = 'none';
+            fileInput.value = '';
+        });
+
+        // Classify button
+        btnClassify.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            btnClassify.disabled = true;
+            spinner.style.display = 'inline-block';
+            btnText.textContent = 'Memproses...';
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                const response = await fetch('/classify', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    displayResults(data);
+                } else {
+                    alert('Error: ' + (data.error || 'Unknown error'));
+                }
+            } catch (error) {
+                alert('Error: ' + error.message);
+            } finally {
+                btnClassify.disabled = false;
+                spinner.style.display = 'none';
+                btnText.textContent = 'Klasifikasi Gambar';
+            }
+        });
+
+        // Display results
+        function displayResults(data) {
+            resultCard.style.display = 'block';
+
+            // Class and confidence
+            const classColors = {
+                'Segar': '#4CAF50',
+                'Busuk': '#F44336',
+                'Terinfeksi': '#FF9800',
+                'BusukTerinfeksi': '#9C27B0'
+            };
+
+            document.getElementById('resultClass').textContent = data.class;
+            document.getElementById('resultClass').style.color = classColors[data.class] || '#666';
+            
+            if (data.confidence !== null) {
+                document.getElementById('resultConfidence').textContent = 
+                    `Confidence: ${data.confidence.toFixed(2)}%`;
+            } else {
+                document.getElementById('resultConfidence').textContent = '';
+            }
+
+            document.getElementById('resultTime').textContent = 
+                `Processing Time: ${data.processing_time.toFixed(3)}s`;
+
+            // Probabilities
+            if (data.probabilities) {
+                const probDiv = document.getElementById('probabilities');
+                const probContent = document.getElementById('probabilitiesContent');
+                probDiv.style.display = 'block';
+                probContent.innerHTML = '';
+
+                for (const [className, prob] of Object.entries(data.probabilities)) {
+                    const barContainer = document.createElement('div');
+                    barContainer.className = 'prob-bar-container';
+                    
+                    const label = document.createElement('div');
+                    label.className = 'prob-label';
+                    label.textContent = `${className}: ${prob.toFixed(2)}%`;
+                    
+                    const bar = document.createElement('div');
+                    bar.className = 'prob-bar';
+                    bar.style.width = `${prob}%`;
+                    bar.style.backgroundColor = classColors[className] || '#666';
+                    
+                    barContainer.appendChild(label);
+                    barContainer.appendChild(bar);
+                    probContent.appendChild(barContainer);
+                }
+            } else {
+                document.getElementById('probabilities').style.display = 'none';
+            }
+
+            // Images
+            document.getElementById('originalImage').src = data.original_image;
+            if (data.segmented_image) {
+                document.getElementById('segmentedImage').src = data.segmented_image;
+            }
+
+            // Features
+            displayFeatures(data.features);
+
+            // Scroll to results
+            resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        // Display features
+        function displayFeatures(features) {
+            const featuresContent = document.getElementById('featuresContent');
+            featuresContent.innerHTML = `
+                <div class="feature-summary">
+                    <div class="feature-stat">
+                        <div class="stat-value">${features.total_count}</div>
+                        <div class="stat-label">Total Features</div>
+                    </div>
+                    <div class="feature-stat">
+                        <div class="stat-value">${features.extraction_time.toFixed(3)}s</div>
+                        <div class="stat-label">Extraction Time</div>
+                    </div>
+                </div>
+
+                <div class="feature-breakdown">
+                    <h3 class="section-title">Feature Breakdown</h3>
+                    <div class="feature-item">
+                        <span class="feature-name">GLCM (Texture)</span>
+                        <span class="feature-count">${features.glcm_count} features</span>
+                    </div>
+                    <div class="feature-item">
+                        <span class="feature-name">Color HSV</span>
+                        <span class="feature-count">${features.color_count} features</span>
+                    </div>
+                    <div class="feature-item">
+                        <span class="feature-name">Shape</span>
+                        <span class="feature-count">${features.shape_count} features</span>
+                    </div>
+                    <div class="feature-item">
+                        <span class="feature-name">Statistical</span>
+                        <span class="feature-count">${features.stat_count} features</span>
+                    </div>
+                </div>
+
+                <div class="shape-features">
+                    <h3 class="section-title">Shape Features</h3>
+                    ${Object.entries(features.shape_features).map(([name, value]) => `
+                        <div class="shape-item">
+                            <span class="shape-name">${name}</span>
+                            <span class="shape-value">${value.toFixed(6)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        // Check model status on load
+        window.addEventListener('load', async () => {
+            try {
+                const response = await fetch('/model_status');
+                const data = await response.json();
+                
+                const statusBadge = document.getElementById('modelStatus');
+                if (data.loaded) {
+                    statusBadge.innerHTML = '<span class="status-dot success"></span> Model: Loaded';
+                    if (data.has_pca) {
+                        statusBadge.innerHTML += ` (PCA: ${data.pca_components} components)`;
+                    }
+                } else {
+                    statusBadge.innerHTML = '<span class="status-dot error"></span> Model: Not Loaded';
+                }
+            } catch (error) {
+                console.error('Failed to check model status:', error);
+            }
+        });
+    </script>
+</body>
+</html>
